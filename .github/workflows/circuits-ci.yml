@@ -18,3 +18,15 @@ jobs:
         run: bash scripts/build-circuits.sh --help
       - name: Dry run (no toolchain required)
         run: bash scripts/build-circuits.sh --dry-run --all
+
+  poseidon-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Poseidon parity vectors are up to date
+        run: node scripts/poseidon-vectors.cjs --check
