@@ -105,7 +105,46 @@ The `test_merkleProof.circom` circuit:
 - Check that both implementations use the same field arithmetic
 - Verify that the merkle proof structure is consistent between implementations
 
-## Poseidon Compatibility Test
+## Poseidon Parity Vectors (automated)
+
+`poseidon_vectors.json` pins `Poseidon255(n)` from `circuits/poseidon255.circom`
+for n = 1, 2, 3 (the arities the Setu circuits use) against the Rust
+`soroban-poseidon` implementation that coinutils and the contract use. It covers
+edge inputs: `0`, `1`, `2`, `2^32-1`, `2^64-1`, `2^64`, `2^128-1`, `2^128`,
+`2^253`, `2^254`, `(p-1)/2`, `p-2` and `p-1`, plus zero/max placement and input
+order cases.
+
+```bash
+# Rust side: fails on any mismatch (no Rust CI workflow exists yet; run locally)
+cargo test -p coinutils --test poseidon_parity
+
+# Regenerate the fixture (deterministic; only changes if the circuit/constants change)
+node scripts/poseidon-vectors.cjs
+
+# Fail if the committed fixture is stale (runs in circuits-ci)
+node scripts/poseidon-vectors.cjs --check
+
+# Also evaluate every vector with the real circom compiler + wasm witness
+# calculator and fail on any disagreement (needs circom on PATH or CIRCOM=...)
+node scripts/poseidon-vectors.cjs --check --circom
+```
+
+How the Circom values are produced: the generator transcribes the template
+(capacity element 0 at `state[0]`, 8 full + 56 partial rounds, x^5 S-box, MDS
+after every round) and reads the round constants and MDS matrix directly from
+`poseidon255_constants.circom`. Each run also checks that this evaluator
+reproduces four outputs the real circom witness calculator produced earlier
+(listed under `circomAnchors` in the fixture: this README's two outputs below and
+the disclosure auditor tags in `libs/zk/testdata/receipt_tags.json`). Running with
+`--circom` compiles the real circuit and checks all vectors against it. CI does
+not install circom yet, so in CI the Circom side rests on those anchors.
+
+Limits: the vectors cover canonical field elements (`0 <= x < p`) only.
+Non-canonical encodings are out of scope: circom reduces them mod p, and the
+Rust conversion behavior for them is not pinned here. This is a prototype parity
+check, not an audit of the Poseidon parameters.
+
+## Poseidon Compatibility Test (manual walkthrough)
 
 This directory also contains a compatibility test for the `poseidon255.circom` circuit, which verifies that the Rust `poseidon` crate produces identical hash outputs to the Circom implementation.
 
