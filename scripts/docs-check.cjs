@@ -10,6 +10,10 @@
 //      overclaiming impossible to miss.
 //   4. The README (Integration Boundaries) and the site landing page stay
 //      honest about prototype limits.
+//   5. The submission evidence page keeps its live / local / mock labels and
+//      its limits, and everything it cites (files, anchors, functions, tests,
+//      contract and transaction IDs) still exists. Offline: it never contacts
+//      testnet.
 //
 // Run: node scripts/docs-check.cjs
 
@@ -29,6 +33,7 @@ function fail(message) {
 }
 
 const DOC_REL = "docs/privacy-compliance-limitations.md";
+const EVIDENCE_REL = "docs/evidence/README.md";
 const README_REL = "README.md";
 const SITE_REL = "site/index.html";
 
@@ -174,6 +179,113 @@ function checkSiteClaimsHonest() {
   }
 }
 
+// Sections that separate the three evidence tiers, and the admissions that stop
+// the page from overclaiming.
+const evidenceSections = ["## Live testnet", "## Local proof", "## Product mock"];
+const evidenceLimits = [
+  "unaudited testnet prototype",
+  "older than the code on `main`",
+  "No `verify_disclosure` transaction exists",
+  "does not demonstrate privacy",
+  "not\nproduction-secure",
+];
+
+// GitHub-style heading anchors.
+function headingAnchors(markdown) {
+  return new Set(
+    [...markdown.matchAll(/^#+ (.+)$/gm)].map((match) =>
+      match[1]
+        .toLowerCase()
+        .replace(/[^\w\- ]/g, "")
+        .replace(/ /g, "-")
+    )
+  );
+}
+
+// Contract IDs plus the hashes of linked transactions.
+function chainIds(text) {
+  return new Set([
+    ...(text.match(/\bC[A-Z2-7]{55}\b/g) || []),
+    ...[...text.matchAll(/testnet\/tx\/([0-9a-f]{64})/g)].map((match) => match[1]),
+  ]);
+}
+
+function checkEvidencePage() {
+  const page = read(EVIDENCE_REL);
+  const readme = read(README_REL);
+  if (!page || !readme) {
+    fail(`missing file: ${page ? README_REL : EVIDENCE_REL}`);
+    return;
+  }
+  const before = failures.length;
+
+  if (!readme.includes(`](${EVIDENCE_REL})`)) {
+    fail(`README does not link ${EVIDENCE_REL}`);
+  }
+  for (const section of evidenceSections) {
+    if (!page.includes(`\n${section}\n`)) fail(`evidence page missing section: ${section}`);
+  }
+  for (const limit of evidenceLimits) {
+    if (!page.includes(limit)) {
+      fail(`evidence page limit removed: '${limit.replace("\n", " ")}'`);
+    }
+  }
+
+  // Relative links and images resolve, including #anchors into markdown.
+  const pageDir = path.dirname(EVIDENCE_REL);
+  for (const [, target] of page.matchAll(/\]\(([^)\s]+)\)/g)) {
+    if (/^https?:/.test(target)) continue;
+    const [file, anchor] = target.split("#");
+    const rel = file ? path.posix.join(pageDir, file) : EVIDENCE_REL;
+    if (!fs.existsSync(path.join(root, rel))) {
+      fail(`evidence page links a missing file: ${target}`);
+    } else if (anchor && !headingAnchors(read(rel)).has(anchor)) {
+      fail(`evidence page links a missing heading: ${target}`);
+    }
+  }
+
+  // "`name` in [label](file)" must name something defined in that file.
+  for (const [, name, target] of page.matchAll(/`(\w+)` in \[[^\]]+\]\(([^)]+)\)/g)) {
+    const source = read(path.posix.join(pageDir, target)) || "";
+    if (!new RegExp(`\\b(fn|function) ${name}\\b`).test(source)) {
+      fail(`evidence page cites ${name}, which is not defined in ${target}`);
+    }
+  }
+
+  // Tests cited in the "Local proof" table exist.
+  const rustTests = [
+    "contract/src/test.rs",
+    "libs/zk/src/test.rs",
+    "cli/circom2soroban/src/main.rs",
+  ]
+    .map((rel) => read(rel) || "")
+    .join("\n");
+  const localProof = page.split("\n## Local proof\n")[1]?.split("\n## ")[0] || "";
+  const cited = localProof
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .flatMap((line) => [...(line.split("|")[2] || "").matchAll(/`(\w+)`/g)])
+    .map((match) => match[1]);
+  if (cited.length === 0) fail("evidence page cites no local tests");
+  for (const name of cited) {
+    if (!new RegExp(`#\\[test\\][^{}]*\\bfn ${name}\\b`).test(rustTests)) {
+      fail(`evidence page cites a test that does not exist: ${name}`);
+    }
+  }
+
+  // Same deployment on both pages, so neither goes stale alone.
+  const onPage = chainIds(page);
+  const inReadme = chainIds(readme);
+  for (const id of new Set([...onPage, ...inReadme])) {
+    if (!onPage.has(id)) fail(`evidence page is missing an ID from the README: ${id}`);
+    if (!inReadme.has(id)) fail(`README is missing an ID from the evidence page: ${id}`);
+  }
+
+  if (failures.length === before) {
+    ok(`evidence page: labels, limits, links, ${cited.length} tests and ${onPage.size} IDs check out`);
+  }
+}
+
 function main() {
   checkDocExists();
   checkReadmeLinksDoc();
@@ -182,6 +294,7 @@ function main() {
   checkDocConservative();
   checkReadmeHonest();
   checkSiteClaimsHonest();
+  checkEvidencePage();
 
   if (failures.length > 0) {
     console.error(`\ndocs check failed with ${failures.length} problem(s):`);
