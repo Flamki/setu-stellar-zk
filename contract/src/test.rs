@@ -1525,6 +1525,30 @@ mod denomination_tests {
     }
 
     #[test]
+    fn deposit_rejects_duplicate_commitments_without_moving_funds_or_tree_state() {
+        let env = Env::default();
+        let (token_id, contract_id, _admin) =
+            setup_test_environment_with_denomination(&env, LARGE_DENOMINATION);
+        let client = PrivacyPoolsContractClient::new(&env, &contract_id);
+        let token_client = MockTokenClient::new(&env, &token_id);
+
+        let alice = Address::generate(&env);
+        let commitment = commitment(&env, 1);
+        env.mock_all_auths();
+        token_client.mint(&alice, &(LARGE_DENOMINATION * 2));
+        client.deposit(&alice, &commitment);
+
+        let root_after_first_deposit = client.get_merkle_root();
+        assert!(client.try_deposit(&alice, &commitment).is_err());
+
+        assert_eq!(client.get_commitment_count(), 1);
+        assert_eq!(client.get_commitments().get(0).unwrap(), commitment);
+        assert_eq!(client.get_merkle_root(), root_after_first_deposit);
+        assert_eq!(token_client.balance(&alice), LARGE_DENOMINATION);
+        assert_eq!(token_client.balance(&contract_id), LARGE_DENOMINATION);
+    }
+
+    #[test]
     fn insufficient_balance_check_uses_the_configured_denomination() {
         let env = Env::default();
         let (token_id, contract_id, admin) =

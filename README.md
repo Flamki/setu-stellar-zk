@@ -153,6 +153,20 @@ mean several pools, which split the anonymity set; read
 [Denominations](docs/denominations.md) before choosing values. The contract is
 a testnet prototype and this has not been audited.
 
+### Commitment Uniqueness
+
+The pool rejects a deposit when its exact 32-byte commitment already exists in
+that pool. Repeated leaves remain valid in the generic LeanIMT library, but are
+not valid pool deposits: an identical commitment represents the same note and
+therefore cannot provide an independently spendable note or increase the useful
+anonymity set. The contract checks duplicates before transferring the token.
+
+This is exact commitment-byte uniqueness, not a general note registry. It does
+not prove that distinct commitments were generated with fresh randomness or
+have distinct nullifiers; withdrawal nullifier checks remain the double-spend
+protection. The repository is a testnet prototype and these protocol limits
+have not been independently audited.
+
 ### Withdrawal Event
 
 Each successful withdrawal emits a `Withdrawal` event with one field, the
