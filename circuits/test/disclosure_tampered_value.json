@@ -1,0 +1,14 @@
+{
+  "description": "Selective-disclosure inputs plus the amount a dishonest prover claims instead. Made-up test values, not a real note.",
+  "inputs": {
+    "value": "1000000000",
+    "label": "2301",
+    "nullifier": "2302",
+    "secret": "2303",
+    "recipientId": "2304",
+    "purpose": "5",
+    "viewingKey": "2306",
+    "receiptNonce": "2307"
+  },
+  "tamperedValue": "2000000000"
+}

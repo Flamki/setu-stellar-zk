@@ -144,6 +144,32 @@ Non-canonical encodings are out of scope: circom reduces them mod p, and the
 Rust conversion behavior for them is not pinned here. This is a prototype parity
 check, not an audit of the Poseidon parameters.
 
+## Disclosure Tamper Test (automated)
+
+`scripts/disclosure-tamper-test.cjs` checks that the amount in a
+selective-disclosure receipt cannot be changed after the commitment was derived.
+The inputs and the tampered amount are in `disclosure_tampered_value.json`.
+
+```bash
+# Needs circom 2.2.x and snarkjs 0.7.x on PATH (or CIRCOM=... / SNARKJS=...)
+node scripts/disclosure-tamper-test.cjs
+```
+
+What is protected: `circuits/disclosure.circom` hashes the same private `value`
+into both `commitment` and `discloseHash`. The test changes `value` and expects
+witness generation to fail, also when one of the two hashes is recomputed to
+match the new amount. It then creates a real Groth16 proof and expects
+verification to fail once `discloseHash` is replaced by the tampered amount's.
+
+It runs offline, without testnet, a wallet or the Stellar CLI. CI does not
+install circom yet, so run it locally.
+
+Limits: this is a prototype check with a throwaway single-contributor setup, not
+a production trusted setup. A prover can still make a valid proof for a different
+amount with a different commitment; only the contract's `verify_disclosure` check
+that the commitment is a real deposit in the pool rules that out, and this test
+does not cover it.
+
 ## Poseidon Compatibility Test (manual walkthrough)
 
 This directory also contains a compatibility test for the `poseidon255.circom` circuit, which verifies that the Rust `poseidon` crate produces identical hash outputs to the Circom implementation.
