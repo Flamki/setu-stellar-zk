@@ -29,6 +29,7 @@ pub enum Error {
     OnlyAdmin = 4,
     TreeAtCapacity = 5,
     AssociationRootMismatch = 6,
+    DuplicateCommitment = 7,
 }
 
 // Error messages for Vec<String> returns (legacy compatibility)
@@ -160,6 +161,10 @@ impl PrivacyPoolsContract {
             .get(&TREE_ROOT_KEY)
             .unwrap_or(BytesN::from_array(&env, &[0u8; 32]));
 
+        if leaves.contains(&commitment) {
+            return Err(Error::DuplicateCommitment);
+        }
+
         // Create tree and insert new commitment
         let mut tree = LeanIMT::from_storage(env, leaves, depth, root);
         tree.insert(commitment).map_err(|_| Error::TreeAtCapacity)?;
@@ -196,6 +201,7 @@ impl PrivacyPoolsContract {
     /// # Security
     ///
     /// * Requires authentication from the `from` address
+    /// * Rejects commitments already present in this pool before transferring tokens
     /// * The commitment is stored in a merkle tree for efficient inclusion proofs
     /// * Transfers exactly the pool denomination (`get_denomination`) of the configured token from the depositor to the contract
     ///
@@ -206,6 +212,10 @@ impl PrivacyPoolsContract {
     pub fn deposit(env: &Env, from: Address, commitment: BytesN<32>) -> Result<u32, Error> {
         from.require_auth();
 
+        // Validate and store the commitment before making the external token call.
+        // Soroban rolls back this state update if the transfer fails.
+        let (_, leaf_index) = Self::store_commitment(env, commitment)?;
+
         // Get the stored token address
         let token_address: Address = env.storage().instance().get(&TOKEN_KEY).unwrap();
 
@@ -213,9 +223,6 @@ impl PrivacyPoolsContract {
         let token_client = token::Client::new(env, &token_address);
         let amount = Self::denomination(env);
         token_client.transfer(&from, &env.current_contract_address(), &amount);
-
-        // Store the commitment in the merkle tree
-        let (_, leaf_index) = Self::store_commitment(env, commitment)?;
 
         Ok(leaf_index)
     }
